@@ -813,6 +813,13 @@ body {
   font: 9px Manrope;
   padding: 7px 10px;
   cursor: pointer;
+  transition: all 0.4s ease;
+}
+
+.interest:hover {
+  border-color: #c4dbff;
+  background: #edf5ff;
+  color: #3475df;
 }
 .interest.selected {
   border-color: #c4dbff;

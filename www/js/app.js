@@ -274,9 +274,10 @@ function updateSimulator() {
       ? 'Replacement adds launch emissions and requires responsible disposal of the aging spacecraft.'
       : 'Continuing service avoids a new launch in this scenario; end-of-life planning remains essential.';
 }
-function setDataStatus(message, live) {
+function setDataStatus(message, live, details = '') {
   $('#data-status').textContent = message;
   $('.data-status i').style.background = live ? '#29c895' : '#e0a644';
+  $('.data-status').title = details;
 }
 async function loadData() {
   setDataStatus('Connecting to data', false);
@@ -305,15 +306,25 @@ async function loadData() {
       hour: '2-digit',
       minute: '2-digit',
     });
-    const live = [catalog, weather, earth].some((item) => item.source === 'live');
+    const live = [catalog, weather, earth].every((item) => item.source === 'live');
     const cached = [catalog, weather, earth].some((item) => item.source === 'cache');
+    const feedErrors = [
+      ...(catalog.errors || []).map((item) => `${item.group}: ${item.message}`),
+      ...(weather.errors || []).map((message) => `DONKI: ${message}`),
+      ...(earth.error ? [`EONET: ${earth.error}`] : []),
+    ];
     setDataStatus(
-      live
-        ? 'Public feeds connected'
-        : cached
-          ? 'Using cached public data'
-          : 'Demo data · feeds unavailable',
+      feedErrors.length
+        ? cached
+          ? 'Some feeds unavailable · using cache/demo'
+          : 'Feeds unavailable · using demo data'
+        : live
+          ? 'Public feeds connected'
+          : 'Using cached public data',
       live,
+      feedErrors.length
+        ? `Some public requests failed (${feedErrors.join('; ')}). If this page was opened as a file, run npm run dev and use the localhost link. Otherwise check internet access and the browser console for CORS or API-key errors.`
+        : 'Live public feeds are connected.',
     );
     renderWatch();
     renderFleet();
@@ -416,7 +427,6 @@ $('#run-sim').addEventListener('click', () => {
   showToast('Scenario comparison recalculated.');
 });
 $('#refresh-btn').addEventListener('click', loadData);
-$('#settings-btn').addEventListener('click', () => switchView('life'));
 $('#notifications-btn').addEventListener('click', () =>
   showToast('No new mission alerts. Refresh feeds to check for updates.'),
 );

@@ -115,20 +115,30 @@ function writeCache(key, data) {
 }
 async function cachedFetch(key, url) {
   const prior = readCache(key);
+  const controller = new AbortController();
+  let timer;
   try {
-    const controller = new AbortController(),
-      timer = setTimeout(() => controller.abort(), 9000);
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('Request timed out after 8 seconds'));
+      }, 8000);
     });
-    clearTimeout(timer);
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    const data = await response.json();
+    const request = (async () => {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      return response.json();
+    })();
+    const data = await Promise.race([request, timeout]);
     writeCache(key, data);
     return { data, source: 'live' };
   } catch (error) {
     return { data: prior, source: prior ? 'cache' : 'fallback', error: error.message };
+  } finally {
+    clearTimeout(timer);
   }
 }
 function groupFor(name) {
@@ -196,6 +206,9 @@ async function getSatellites() {
   return {
     satellites,
     source: live ? 'live' : fetched.some((x) => x.source === 'cache') ? 'cache' : 'fallback',
+    errors: fetched.flatMap((x, index) =>
+      x.error ? [{ group: groups[index], message: x.error }] : [],
+    ),
   };
 }
 async function getSpaceWeather() {
@@ -228,6 +241,7 @@ async function getSpaceWeather() {
           : 'fallback',
     flares: flares.data || [],
     storms: storms.data || [],
+    errors: [flares, storms].filter((item) => item.error).map((item) => item.error),
   };
 }
 async function getEarthEvents() {
