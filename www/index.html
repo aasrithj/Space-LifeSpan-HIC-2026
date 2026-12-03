@@ -142,7 +142,7 @@
                 <div class="loading-row">Loading fleet data…</div>
               </div>
               <div class="notice">
-                <span>ⓘ</span>
+                <img class="notice-icon" src="images/mission-note.svg" alt="" aria-hidden="true" />
                 <p>
                   Health indicators are prototype estimates based on public orbital data and
                   user-set assumptions.
@@ -257,10 +257,15 @@
               <div class="divider"></div>
               <div class="eyebrow">WHAT MATTERS TO YOU</div>
               <div class="interest-chips">
-                <button class="interest selected">Weather</button
-                ><button class="interest selected">Navigation</button
-                ><button class="interest">Communications</button
-                ><button class="interest selected">Environment</button>
+                <button class="interest selected" data-interest="weather" aria-pressed="true">
+                  Weather</button
+                ><button class="interest selected" data-interest="navigation" aria-pressed="true">
+                  Navigation</button
+                ><button class="interest" data-interest="communications" aria-pressed="false">
+                  Communications</button
+                ><button class="interest selected" data-interest="environment" aria-pressed="true">
+                  Environment
+                </button>
               </div>
             </article>
             <article class="panel impact-panel">
@@ -306,7 +311,7 @@
                 </div>
               </div>
               <div class="notice">
-                <span>ⓘ</span>
+                <img class="notice-icon" src="images/mission-note.svg" alt="" aria-hidden="true" />
                 <p>
                   Coverage depends on orbit, line of sight, equipment and service availability. This
                   view explains mission types; it does not verify live coverage at your exact

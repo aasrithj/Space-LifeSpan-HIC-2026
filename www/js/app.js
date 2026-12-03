@@ -6,6 +6,17 @@ let activeSat = null;
 let currentFilter = 'All';
 const maps = {};
 const satIcons = ['◈', '⌖', '✦', '◉'];
+const locationState = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('sl-location') || 'null');
+    if (saved && typeof saved.region === 'string') {
+      return { region: saved.region, coordinates: saved.coordinates || null };
+    }
+    return { region: localStorage.getItem('sl-region') || 'Seattle, WA', coordinates: null };
+  } catch {
+    return { region: 'Seattle, WA', coordinates: null };
+  }
+})();
 
 function switchView(name) {
   $$('.view').forEach((view) => view.classList.toggle('active', view.id === `view-${name}`));
@@ -173,8 +184,12 @@ function drawHomeMap() {
   });
 }
 function drawLifeMap() {
-  const map = makeMap('life-map', [40, -25], 2);
+  const center = locationState.coordinates
+    ? [locationState.coordinates.latitude, locationState.coordinates.longitude]
+    : [40, -25];
+  const map = makeMap('life-map', center, locationState.coordinates ? 4 : 2);
   if (!map) return;
+  map.setView(center, locationState.coordinates ? 4 : 2);
   map.eachLayer((layer) => {
     if (!(layer instanceof L.TileLayer)) map.removeLayer(layer);
   });
@@ -212,10 +227,10 @@ function populateSim(sat) {
   activeSat = sat;
   $('#sim-satellite').value = sat.name;
   $('#age').value = Math.max(1, Math.min(25, Math.round(ageYears(sat))));
-  updateSimulator();
+  updateSliderReadouts();
 }
-function updateSimulator() {
-  const input = {
+function readSimulatorInputs() {
+  return {
     age: +$('#age').value,
     degradation: +$('#degradation').value,
     fuel: +$('#fuel').value,
@@ -223,6 +238,9 @@ function updateSimulator() {
     replace: +$('#replace').value,
     solar: +$('#solar').value,
   };
+}
+function updateSliderReadouts() {
+  const input = readSimulatorInputs();
   for (const id of ['age', 'degradation', 'fuel', 'repair', 'replace', 'solar']) {
     $(`#${id}-output`).textContent = ['degradation', 'solar'].includes(id)
       ? input[id].toFixed(1)
@@ -231,6 +249,10 @@ function updateSimulator() {
     const percent = ((input[id] - slider.min) / (slider.max - slider.min)) * 100;
     slider.style.background = `linear-gradient(90deg,#3477f6 ${percent}%,#e5eaf1 ${percent}%)`;
   }
+}
+function updateSimulator() {
+  const input = readSimulatorInputs();
+  updateSliderReadouts();
   const result = calculateScenario(input);
   const best = result.best;
   const titles = {
@@ -246,11 +268,13 @@ function updateSimulator() {
       'Replacement provides the strongest modeled value after accounting for elevated failure risk.',
   };
   $('#recommendation').textContent = titles[best.key];
-  $('#recommendation-copy').textContent = summaries[best.key];
+  $('#recommendation-copy').textContent =
+    `${summaries[best.key]} The modeled 5-year failure risk for this path is ${result.fail}%.`;
   $('#confidence').textContent = result.robustness;
   $('#decision-tag').textContent = best.label.toUpperCase();
   $('#decision-tag').className =
     `status-pill ${best.key === 'keep' ? 'green' : best.key === 'service' ? 'blue-pill' : 'amber-pill'}`;
+  $('.recommendation-panel').dataset.recommendation = best.key;
   $('#risk-value').innerHTML = `${result.fail}<span>%</span>`;
   const bars = Array.from({ length: 9 }, (_, index) => {
     const cumulative = 1 - Math.pow(1 - result.fail / 100, (index + 1) / 9);
@@ -371,60 +395,107 @@ $('#sim-satellite').addEventListener('change', (event) => {
   const sat = fleet.find((item) => item.name === event.target.value);
   if (sat) populateSim(sat);
 });
-$$('.interest').forEach((button) =>
+const interestButtons = $$('.interest');
+let selectedInterests;
+try {
+  const savedInterests = JSON.parse(localStorage.getItem('sl-interests') || 'null');
+  selectedInterests = new Set(
+    Array.isArray(savedInterests)
+      ? savedInterests.map((interest) => String(interest).trim().toLowerCase())
+      : interestButtons
+          .filter((button) => button.classList.contains('selected'))
+          .map((button) => button.dataset.interest),
+  );
+} catch {
+  selectedInterests = new Set(
+    interestButtons
+      .filter((button) => button.classList.contains('selected'))
+      .map((button) => button.dataset.interest),
+  );
+}
+function syncInterestButtons() {
+  interestButtons.forEach((button) => {
+    const selected = selectedInterests.has(button.dataset.interest);
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+syncInterestButtons();
+interestButtons.forEach((button) =>
   button.addEventListener('click', () => {
-    button.classList.toggle('selected');
+    const interest = button.dataset.interest;
+    if (selectedInterests.has(interest)) selectedInterests.delete(interest);
+    else selectedInterests.add(interest);
+    syncInterestButtons();
     try {
-      localStorage.setItem(
-        'sl-interests',
-        JSON.stringify($$('.interest.selected').map((item) => item.textContent.trim())),
-      );
+      localStorage.setItem('sl-interests', JSON.stringify([...selectedInterests]));
     } catch {}
   }),
 );
-try {
-  const selectedInterests = JSON.parse(localStorage.getItem('sl-interests') || '[]');
-  $$('.interest').forEach((button) =>
-    button.classList.toggle('selected', selectedInterests.includes(button.textContent.trim())),
-  );
-} catch {}
-$('#save-region').addEventListener('click', () => {
-  const region = $('#region-input').value.trim() || 'Seattle, WA';
+function applyRegion(region, coordinates = null) {
+  locationState.region = region;
+  locationState.coordinates = coordinates;
   $('#region-input').value = region;
   $('#region-label').textContent = region;
   try {
     localStorage.setItem('sl-region', region);
+    localStorage.setItem('sl-location', JSON.stringify({ region, coordinates }));
   } catch {}
+  if (maps.life) drawLifeMap();
+}
+$('#save-region').addEventListener('click', () => {
+  const region = $('#region-input').value.trim() || 'Seattle, WA';
+  applyRegion(region);
   showToast(`Region saved: ${region}`);
 });
-try {
-  const region = localStorage.getItem('sl-region');
-  if (region) {
-    $('#region-input').value = region;
-    $('#region-label').textContent = region;
+$('#region-input').value = locationState.region;
+$('#region-label').textContent = locationState.region;
+$('#locate-btn').addEventListener('click', async () => {
+  if (!window.isSecureContext) {
+    showToast('Device location requires HTTPS or localhost.');
+    return;
   }
-} catch {}
-$('#locate-btn').addEventListener('click', () => {
-  if (!navigator.geolocation) {
+  if (!navigator.geolocation?.getCurrentPosition) {
     showToast('Device location is unavailable. Enter a region instead.');
     return;
   }
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      $('#region-input').value =
-        `${position.coords.latitude.toFixed(2)}°, ${position.coords.longitude.toFixed(2)}°`;
-      $('#save-region').click();
-    },
-    () => showToast('Location was not available. You can enter a region manually.'),
-    { timeout: 7000, maximumAge: 60000 },
-  );
+  const button = $('#locate-btn');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  showToast('Requesting device location…');
+  try {
+    const position = await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: false,
+        timeout: 15000,
+        maximumAge: 300000,
+      });
+    });
+    const coordinates = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+    };
+    const region = `${coordinates.latitude.toFixed(3)}°, ${coordinates.longitude.toFixed(3)}°`;
+    applyRegion(region, coordinates);
+    showToast('Device location saved on this device.');
+  } catch (error) {
+    const messages = {
+      1: 'Location permission was denied. Allow location access in your browser or device settings.',
+      2: 'Your device could not determine a location. Check that location services are on.',
+      3: 'Location took too long. Try again where GPS or Wi-Fi reception is better.',
+    };
+    showToast(messages[error.code] || 'Could not get device location. Enter a region instead.');
+  } finally {
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+  }
 });
 ['age', 'degradation', 'fuel', 'repair', 'replace', 'solar'].forEach((id) =>
-  $(`#${id}`).addEventListener('input', updateSimulator),
+  $(`#${id}`).addEventListener('input', updateSliderReadouts),
 );
 $('#run-sim').addEventListener('click', () => {
   updateSimulator();
-  showToast('Scenario comparison recalculated.');
 });
 $('#refresh-btn').addEventListener('click', loadData);
 $('#notifications-btn').addEventListener('click', () =>
